@@ -1,0 +1,1465 @@
+#include <Arduino.h>
+#include <Wire.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <Adafruit_SHT31.h>
+#include <Adafruit_MPU6050.h>
+#include <Adafruit_Sensor.h>
+#include <math.h>
+
+// =========================
+// Wi-Fi 配置
+// =========================
+const char* WIFI_SSID = "lf";
+const char* WIFI_PASS = "7391672lf";
+
+const char* AP_SSID = "sanhui";
+const char* AP_PASS = "13807426580";
+
+// =========================
+// I2C 引脚
+// =========================
+static const uint8_t I2C_SDA_PIN = 8;
+static const uint8_t I2C_SCL_PIN = 9;
+
+// =========================
+// 传感器对象
+// =========================
+Adafruit_SHT31 sht31 = Adafruit_SHT31();
+Adafruit_MPU6050 mpu;
+WebServer server(80);
+
+// =========================
+// PHAS 四级状态
+// =========================
+enum PHASLevel {
+  PHAS_1_SAFE     = 1,
+  PHAS_2_CAUTION  = 2,
+  PHAS_3_WARNING  = 3,
+  PHAS_4_DANGER   = 4
+};
+
+// =========================
+// 阈值参数
+// =========================
+static const float TEMP_CAUTION = 28.0f;
+static const float TEMP_WARNING = 31.0f;
+static const float TEMP_DANGER  = 34.0f;
+
+static const float HUM_CAUTION  = 70.0f;
+static const float HUM_WARNING  = 80.0f;
+static const float HUM_DANGER   = 90.0f;
+
+static const float ACCEL_DELTA_CAUTION = 1.5f;
+static const float ACCEL_DELTA_WARNING = 3.0f;
+static const float ACCEL_DELTA_DANGER  = 5.0f;
+
+static const float GYRO_CAUTION = 0.8f;
+static const float GYRO_WARNING = 1.8f;
+static const float GYRO_DANGER  = 3.0f;
+
+static const int CAUTION_COUNT_TRIGGER = 2;
+static const int WARNING_COUNT_TRIGGER = 3;
+static const int DANGER_COUNT_TRIGGER  = 4;
+
+// =========================
+// 历史记录配置
+// =========================
+static const int HISTORY_SIZE = 60;
+
+// =========================
+// 全局状态
+// =========================
+PHASLevel currentLevel = PHAS_1_SAFE;
+
+int cautionCounter = 0;
+int warningCounter = 0;
+int dangerCounter  = 0;
+
+bool sht31Ready = false;
+bool mpuReady   = false;
+
+float latestTempC    = NAN;
+float latestHumidity = NAN;
+float latestAccelMag = NAN;
+float latestGyroMag  = NAN;
+float latestAx = NAN, latestAy = NAN, latestAz = NAN;
+float latestGx = NAN, latestGy = NAN, latestGz = NAN;
+
+String latestAdvice    = "Initializing...";
+String latestLevelText = "UNKNOWN";
+String latestStatus    = "Booting...";
+String latestIP        = "-";
+
+unsigned long lastUpdateMs = 0;
+
+float tempHistory[HISTORY_SIZE];
+float humHistory[HISTORY_SIZE];
+int   levelHistory[HISTORY_SIZE];
+int   historyCount = 0;
+
+// =========================
+// 工具函数
+// =========================
+float magnitude3(float x, float y, float z) {
+  return sqrtf(x * x + y * y + z * z);
+}
+
+const char* levelToString(PHASLevel level) {
+  switch (level) {
+    case PHAS_1_SAFE:    return "SAFE";
+    case PHAS_2_CAUTION: return "CAUTION";
+    case PHAS_3_WARNING: return "WARNING";
+    case PHAS_4_DANGER:  return "DANGER";
+    default:             return "UNKNOWN";
+  }
+}
+
+// =========================
+// 【核心改动】行为指令层
+// 每个等级对应一个可立即执行的具体行动指令
+// 不再是描述性警告，而是空间+行为的直接指令
+// =========================
+const char* getAdvice(PHASLevel level) {
+  switch (level) {
+    case PHAS_1_SAFE:
+      return "Route looks good. Continue your walk as planned.";
+    case PHAS_2_CAUTION:
+      // 指令：减速 + 补水 + 寻找遮阴 — 具体可执行
+      return "Slow your pace now. Drink water. Move toward the shaded side of the street.";
+    case PHAS_3_WARNING:
+      // 指令：立刻停步 + 找阴凉处坐下 + 等待体温下降
+      return "Stop walking. Find a shaded seat or building entrance immediately and sit down for 5 minutes.";
+    case PHAS_4_DANGER:
+      // 指令：原地停止 + 联系帮助 — 不需要用户思考
+      return "Stop now. Stay where you are. Help is being notified — do not continue walking alone.";
+    default:
+      return "Unknown state.";
+  }
+}
+
+// 【新增】每个等级对应的路线行为指令（位置相关）
+const char* getRouteAction(PHASLevel level) {
+  switch (level) {
+    case PHAS_1_SAFE:
+      return "Current route: Shaded community path — 3°C cooler than main road.";
+    case PHAS_2_CAUTION:
+      return "Turn left at next junction. Commercial St is shaded and 3°C cooler.";
+    case PHAS_3_WARNING:
+      return "Do not continue on this road. Nearest cool space: Community Hall B — 80m ahead on left.";
+    case PHAS_4_DANGER:
+      return "Stay here. Nearest cool space: Farmer's Market (indoor) — 50m. Wait for escort.";
+    default:
+      return "Route guidance unavailable.";
+  }
+}
+
+// 【新增】每个等级对应的社区响应状态
+const char* getCommunityStatus(PHASLevel level) {
+  switch (level) {
+    case PHAS_1_SAFE:    return "All clear — no action needed.";
+    case PHAS_2_CAUTION: return "2 volunteers nearby — available if needed.";
+    case PHAS_3_WARNING: return "Neighbour ZHANG Qiang notified — 300m away.";
+    case PHAS_4_DANGER:  return "ZHANG Qiang responding · Daughter Li Mei notified.";
+    default:             return "Status unknown.";
+  }
+}
+
+// 【新增】等级标题（行为导向，非状态描述）
+const char* getLevelTitle(PHASLevel level) {
+  switch (level) {
+    case PHAS_1_SAFE:    return "You're safe to walk";
+    case PHAS_2_CAUTION: return "Heat building — adjust now";
+    case PHAS_3_WARNING: return "Stop and find shade";
+    case PHAS_4_DANGER:  return "Body temperature rising — act now";
+    default:             return "Checking...";
+  }
+}
+
+String levelColor(PHASLevel level) {
+  switch (level) {
+    case PHAS_1_SAFE:    return "#16a34a";
+    case PHAS_2_CAUTION: return "#d97706";
+    case PHAS_3_WARNING: return "#ea580c";
+    case PHAS_4_DANGER:  return "#dc2626";
+    default:             return "#6b7280";
+  }
+}
+
+String levelBgLight(PHASLevel level) {
+  switch (level) {
+    case PHAS_1_SAFE:    return "#f0fdf4";
+    case PHAS_2_CAUTION: return "#fffbeb";
+    case PHAS_3_WARNING: return "#fff7ed";
+    case PHAS_4_DANGER:  return "#fef2f2";
+    default:             return "#f9fafb";
+  }
+}
+
+PHASLevel evaluateInstantLevel(float tempC, float humidity, float accelMag, float gyroMag) {
+  float accelDelta = fabsf(accelMag - 9.81f);
+
+  bool tempDanger  = tempC >= TEMP_DANGER;
+  bool tempWarn    = tempC >= TEMP_WARNING;
+  bool tempCaution = tempC >= TEMP_CAUTION;
+
+  bool humDanger  = humidity >= HUM_DANGER;
+  bool humWarn    = humidity >= HUM_WARNING;
+  bool humCaution = humidity >= HUM_CAUTION;
+
+  bool accDanger  = accelDelta >= ACCEL_DELTA_DANGER;
+  bool accWarn    = accelDelta >= ACCEL_DELTA_WARNING;
+  bool accCaution = accelDelta >= ACCEL_DELTA_CAUTION;
+
+  bool gyrDanger  = gyroMag >= GYRO_DANGER;
+  bool gyrWarn    = gyroMag >= GYRO_WARNING;
+  bool gyrCaution = gyroMag >= GYRO_CAUTION;
+
+  if (tempDanger || (tempWarn && humWarn && (accWarn || gyrWarn)) || (accDanger && gyrDanger)) {
+    return PHAS_4_DANGER;
+  }
+  if ((tempWarn && humCaution) || (tempCaution && humWarn) || accWarn || gyrWarn) {
+    return PHAS_3_WARNING;
+  }
+  if (tempCaution || humCaution || accCaution || gyrCaution) {
+    return PHAS_2_CAUTION;
+  }
+  return PHAS_1_SAFE;
+}
+
+PHASLevel smoothLevel(PHASLevel instantLevel) {
+  switch (instantLevel) {
+    case PHAS_4_DANGER:
+      dangerCounter++; warningCounter = 0; cautionCounter = 0;
+      if (dangerCounter >= DANGER_COUNT_TRIGGER) return PHAS_4_DANGER;
+      break;
+    case PHAS_3_WARNING:
+      warningCounter++; dangerCounter = 0; cautionCounter = 0;
+      if (warningCounter >= WARNING_COUNT_TRIGGER) return PHAS_3_WARNING;
+      break;
+    case PHAS_2_CAUTION:
+      cautionCounter++; dangerCounter = 0; warningCounter = 0;
+      if (cautionCounter >= CAUTION_COUNT_TRIGGER) return PHAS_2_CAUTION;
+      break;
+    case PHAS_1_SAFE:
+    default:
+      dangerCounter = 0; warningCounter = 0; cautionCounter = 0;
+      return PHAS_1_SAFE;
+  }
+  return currentLevel;
+}
+
+void pushHistory(float temp, float hum, int level) {
+  if (historyCount < HISTORY_SIZE) {
+    tempHistory[historyCount]  = temp;
+    humHistory[historyCount]   = hum;
+    levelHistory[historyCount] = level;
+    historyCount++;
+  } else {
+    for (int i = 0; i < HISTORY_SIZE - 1; i++) {
+      tempHistory[i]  = tempHistory[i + 1];
+      humHistory[i]   = humHistory[i + 1];
+      levelHistory[i] = levelHistory[i + 1];
+    }
+    tempHistory[HISTORY_SIZE - 1]  = temp;
+    humHistory[HISTORY_SIZE - 1]   = hum;
+    levelHistory[HISTORY_SIZE - 1] = level;
+  }
+}
+
+void scanI2C() {
+  Serial.println("I2C scan start");
+  bool foundAny = false;
+  for (uint8_t addr = 1; addr < 127; addr++) {
+    Wire.beginTransmission(addr);
+    uint8_t err = Wire.endTransmission();
+    if (err == 0) {
+      foundAny = true;
+      Serial.print("Found device at 0x");
+      if (addr < 16) Serial.print("0");
+      Serial.println(addr, HEX);
+    }
+  }
+  if (!foundAny) Serial.println("No I2C device found");
+  Serial.println("I2C scan done");
+}
+
+String arrayToJsonFloat(const float* arr, int count) {
+  String out = "[";
+  for (int i = 0; i < count; i++) {
+    out += String(arr[i], 2);
+    if (i < count - 1) out += ",";
+  }
+  out += "]";
+  return out;
+}
+
+String arrayToJsonInt(const int* arr, int count) {
+  String out = "[";
+  for (int i = 0; i < count; i++) {
+    out += String(arr[i]);
+    if (i < count - 1) out += ",";
+  }
+  out += "]";
+  return out;
+}
+
+// =========================================================================
+// /simple 页面：PHAS User App — 行为指令层重新设计版
+// UI 风格对齐 App mockup（深绿背景、卡片式、配色与图片一致）
+// =========================================================================
+const char INDEX_HTML_SIMPLE[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>PHAS · Heat Protection</title>
+  <style>
+    :root {
+      --bg:          #103b2f;
+      --bg-mid:      #0d3228;
+      --card:        #f4fbf6;
+      --card-soft:   #e8f5ee;
+      --card-warm:   #fff8f0;
+      --text-dark:   #122820;
+      --text-muted:  #587a6a;
+      --safe:        #16a34a;
+      --caution:     #d97706;
+      --warning:     #ea580c;
+      --danger:      #dc2626;
+      --help:        #ef5b4c;
+      --accent:      #e8533a;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text-dark);
+      padding: 20px 16px 96px 16px;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+    }
+
+    .app-container {
+      width: 100%;
+      max-width: 412px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* ── 顶部 Header ── */
+    .app-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      padding: 4px 2px 0;
+      color: white;
+    }
+    .header-left h1 {
+      font-size: 28px;
+      font-weight: 900;
+      letter-spacing: -0.5px;
+      line-height: 1.1;
+    }
+    .header-left p {
+      font-size: 14px;
+      opacity: 0.7;
+      margin-top: 3px;
+      font-weight: 500;
+    }
+    .header-bell {
+      width: 40px; height: 40px;
+      background: rgba(255,255,255,0.12);
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px;
+      border: 1px solid rgba(255,255,255,0.15);
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .header-bell:active { background: rgba(255,255,255,0.22); }
+
+    .error-banner {
+      background-color: var(--danger);
+      color: white;
+      padding: 14px;
+      border-radius: 18px;
+      text-align: center;
+      font-weight: 700;
+      font-size: 14px;
+      display: none;
+    }
+
+    /* ── 主状态卡（顶部大卡片） ── */
+    .status-card {
+      border-radius: 28px;
+      padding: 24px;
+      color: white;
+      position: relative;
+      overflow: hidden;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+      transition: background-color 0.5s ease;
+    }
+    .status-card::before {
+      content: '';
+      position: absolute;
+      top: -30px; right: -30px;
+      width: 140px; height: 140px;
+      background: rgba(255,255,255,0.07);
+      border-radius: 50%;
+    }
+    .status-card::after {
+      content: '';
+      position: absolute;
+      bottom: -50px; right: 20px;
+      width: 180px; height: 180px;
+      background: rgba(255,255,255,0.04);
+      border-radius: 50%;
+    }
+    .status-urgency-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      background: rgba(255,255,255,0.22);
+      padding: 4px 10px;
+      border-radius: 20px;
+      margin-bottom: 12px;
+    }
+    .status-title {
+      font-size: 26px;
+      font-weight: 900;
+      line-height: 1.15;
+      margin-bottom: 10px;
+      position: relative;
+      z-index: 1;
+    }
+    /* ── 行为指令主体文字 ── */
+    .status-action {
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 1.5;
+      opacity: 0.95;
+      background: rgba(0,0,0,0.15);
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-top: 4px;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* ── 数据指标行 ── */
+    .metrics-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .metric-card {
+      background: var(--card);
+      border-radius: 22px;
+      padding: 18px 16px;
+    }
+    .metric-label {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+    .metric-value {
+      font-size: 32px;
+      font-weight: 900;
+      color: var(--text-dark);
+      display: flex;
+      align-items: baseline;
+      gap: 3px;
+    }
+    .metric-unit {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .metric-sub {
+      font-size: 13px;
+      color: var(--text-muted);
+      font-weight: 600;
+      margin-top: 4px;
+    }
+    .metric-sub.elevated { color: var(--caution); }
+    .metric-sub.normal   { color: var(--safe); }
+
+    /* ── 路线建议卡 ── */
+    .section-card {
+      background: var(--card);
+      border-radius: 24px;
+      padding: 20px;
+    }
+    .section-label {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+    .section-title {
+      font-size: 19px;
+      font-weight: 900;
+      color: var(--text-dark);
+      margin-bottom: 14px;
+    }
+
+    /* 路线行为指令块 */
+    .route-action-block {
+      background: var(--card-soft);
+      border-radius: 16px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+      border-left: 4px solid var(--safe);
+      transition: border-color 0.4s;
+    }
+    .route-action-block.level-2 { border-left-color: var(--caution); }
+    .route-action-block.level-3 { border-left-color: var(--warning); background: #fff7ed; }
+    .route-action-block.level-4 { border-left-color: var(--danger);  background: #fef2f2; }
+
+    .route-action-label {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+    }
+    .route-action-text {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text-dark);
+      line-height: 1.45;
+    }
+
+    .route-info-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 0;
+      border-bottom: 1px solid rgba(18,48,38,0.06);
+      font-size: 14px;
+    }
+    .route-info-row:last-of-type { border-bottom: none; }
+    .route-info-label { color: var(--text-muted); font-weight: 600; }
+    .route-info-value { font-weight: 800; color: var(--text-dark); }
+    .route-info-value.hot  { color: var(--danger); }
+    .route-info-value.cool { color: var(--safe);   }
+
+    .btn {
+      width: 100%;
+      border: none;
+      border-radius: 18px;
+      padding: 16px;
+      font-size: 16px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: transform 0.1s, box-shadow 0.2s;
+      margin-top: 12px;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-outline {
+      background: transparent;
+      border: 2px solid var(--bg);
+      color: var(--bg);
+    }
+    .btn-help {
+      background: var(--help);
+      color: white;
+      box-shadow: 0 6px 20px rgba(239,91,76,0.35);
+      font-size: 17px;
+    }
+    .btn-help:active { box-shadow: 0 2px 8px rgba(239,91,76,0.25); }
+    .btn-secondary {
+      background: var(--card-soft);
+      color: var(--text-dark);
+      border: 1px solid rgba(18,48,38,0.08);
+    }
+
+    .footnote {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-style: italic;
+      margin-top: 8px;
+      text-align: center;
+    }
+
+    /* ── 社区响应卡 ── */
+    .neighbour-block {
+      background: var(--card-soft);
+      border-radius: 16px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+    }
+    .neighbour-header {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--safe);
+      margin-bottom: 10px;
+    }
+    .neighbour-header.urgent { color: var(--danger); }
+    .neighbour-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid rgba(18,48,38,0.06);
+    }
+    .neighbour-row:last-of-type { border-bottom: none; }
+    .neighbour-info { display: flex; align-items: center; gap: 10px; }
+    .neighbour-avatar {
+      width: 34px; height: 34px;
+      border-radius: 50%;
+      background: white;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px; font-weight: 800;
+      color: var(--bg);
+      border: 2px solid rgba(18,48,38,0.08);
+    }
+    .neighbour-name { font-size: 14px; font-weight: 800; color: var(--text-dark); }
+    .neighbour-dist { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+    .neighbour-badge {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 10px;
+      background: rgba(22,163,74,0.12);
+      color: var(--safe);
+    }
+    .neighbour-badge.responding { color: var(--caution); background: rgba(217,119,6,0.12); }
+    .neighbour-badge.urgent     { color: var(--danger);  background: rgba(220,38,38,0.12); }
+
+    .community-stat-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(18,48,38,0.06);
+    }
+    .community-stat-row:last-of-type { border-bottom: none; }
+    .stat-label { font-size: 14px; color: var(--text-muted); font-weight: 600; }
+    .stat-value { font-size: 14px; font-weight: 800; color: var(--text-dark); }
+    .stat-value.available { color: var(--safe); }
+    .stat-value.standby   { color: var(--warning); }
+    .stat-value.urgent    { color: var(--danger); }
+
+    /* ── Morning check-in 块 ── */
+    .checkin-block {
+      background: #f0fdf4;
+      border-radius: 16px;
+      padding: 14px 16px;
+      margin-top: 4px;
+    }
+    .checkin-header {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--safe);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .checkin-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 5px 0;
+    }
+    .checkin-name { font-size: 14px; font-weight: 700; color: var(--text-dark); display: flex; align-items: center; gap: 8px; }
+    .checkin-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+    }
+    .checkin-dot.ok     { background: var(--safe); }
+    .checkin-dot.warn   { background: var(--caution); }
+    .checkin-dot.norely { background: #d1d5db; }
+    .checkin-time { font-size: 13px; color: var(--text-muted); font-weight: 600; }
+
+    /* ── Toast ── */
+    .toast-alert {
+      position: fixed;
+      top: 24px; left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 32px);
+      max-width: 380px;
+      padding: 16px 18px;
+      border-radius: 18px;
+      font-size: 14px;
+      font-weight: 700;
+      display: none;
+      text-align: left;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.18);
+      z-index: 2000;
+      animation: slideDown 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      line-height: 1.5;
+    }
+    @keyframes slideDown {
+      from { opacity: 0; transform: translate(-50%, -12px); }
+      to   { opacity: 1; transform: translate(-50%, 0); }
+    }
+
+    /* ── 底部导航 ── */
+    .app-bottom-nav {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      background: var(--card);
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      padding: 12px 0 16px;
+      box-shadow: 0 -4px 20px rgba(0,0,0,0.10);
+      z-index: 1000;
+      border-top: 1px solid rgba(18,48,38,0.05);
+    }
+    .nav-tab {
+      text-decoration: none;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 700;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      flex: 1;
+    }
+    .nav-icon { font-size: 20px; line-height: 1; }
+    .nav-tab.active-tab { color: var(--bg); }
+
+    .engineering-link {
+      text-align: center;
+      padding: 8px 0;
+    }
+    .engineering-link a {
+      color: rgba(255,255,255,0.45);
+      font-size: 13px;
+      text-decoration: none;
+      font-weight: 600;
+      transition: color 0.2s;
+    }
+    .engineering-link a:hover { color: rgba(255,255,255,0.75); }
+  </style>
+</head>
+<body>
+  <div class="app-container">
+    <div id="errorBanner" class="error-banner">⚠️ Device connection lost — check ESP32</div>
+
+    <!-- Header -->
+    <div class="app-header">
+      <div class="header-left">
+        <h1>Hello, WANG Fang</h1>
+        <p>Here's your heat status today</p>
+      </div>
+      <div class="header-bell">🔔</div>
+    </div>
+
+    <!-- ① 主状态卡：行为指令核心 -->
+    <section id="monitor">
+      <div id="statusCard" class="status-card" style="background: var(--safe);">
+        <div id="urgencyTag" class="status-urgency-tag">Current Heat Status</div>
+        <!-- 行为导向标题 -->
+        <div id="levelTitle" class="status-title">You're safe to walk</div>
+        <!-- 具体可执行指令 -->
+        <div id="actionInstruction" class="status-action">
+          Route looks good. Continue your walk as planned.
+        </div>
+      </div>
+
+      <!-- 传感器数据指标 -->
+      <div class="metrics-row">
+        <div class="metric-card">
+          <div class="metric-label">Street Temp</div>
+          <div class="metric-value">
+            <span id="temp">-</span>
+            <span class="metric-unit">°C</span>
+          </div>
+          <div id="tempSub" class="metric-sub normal">Sensor reading</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Humidity</div>
+          <div class="metric-value">
+            <span id="hum">-</span>
+            <span class="metric-unit">%</span>
+          </div>
+          <div id="humSub" class="metric-sub normal">Sensor reading</div>
+        </div>
+      </div>
+
+      <div class="section-card" style="padding: 16px;">
+        <div class="metric-label">Body Movement</div>
+        <div id="motionText" style="font-size:15px; font-weight:700; color: var(--text-dark); margin-top:4px;">
+          Awaiting telemetry...
+        </div>
+      </div>
+
+      <button class="btn btn-secondary" onclick="triggerToast('rest')">I am resting</button>
+    </section>
+
+    <!-- ② 路线建议：位置相关的行为指令 -->
+    <section id="route" class="section-card">
+      <div class="section-label">Route Guidance</div>
+      <div class="section-title">Your Street Right Now</div>
+
+      <!-- 路线行为指令块（核心新增）-->
+      <div id="routeActionBlock" class="route-action-block">
+        <div class="route-action-label">What to do →</div>
+        <div id="routeActionText" class="route-action-text">
+          Current route is shaded — 3°C cooler than main road.
+        </div>
+      </div>
+
+      <div class="route-info-row">
+        <span class="route-info-label">Current exposure</span>
+        <span id="exposureValue" class="route-info-value hot">Exposed street</span>
+      </div>
+      <div class="route-info-row">
+        <span class="route-info-label">Nearest cool space</span>
+        <span class="route-info-value cool">Community Hall B · 80m</span>
+      </div>
+      <div class="route-info-row">
+        <span class="route-info-label">Temp difference</span>
+        <span class="route-info-value">3°C cooler on shaded path</span>
+      </div>
+
+      <button class="btn btn-outline" onclick="triggerToast('route')">View on Map</button>
+      <p class="footnote">Route guidance is simulated for prototype demonstration.</p>
+    </section>
+
+    <!-- ③ 社区支持：响应状态实时反映 -->
+    <section id="community" class="section-card">
+      <div class="section-label">Community Support</div>
+      <div class="section-title" id="communityTitle">Yantian Community</div>
+
+      <!-- 邻居响应块（随等级动态变化）-->
+      <div id="neighbourBlock" class="neighbour-block">
+        <div id="neighbourHeader" class="neighbour-header">Nearby Volunteers</div>
+        <div class="neighbour-row">
+          <div class="neighbour-info">
+            <div class="neighbour-avatar">ZQ</div>
+            <div>
+              <div class="neighbour-name">ZHANG Qiang</div>
+              <div class="neighbour-dist">300m away · Farmer's Market</div>
+            </div>
+          </div>
+          <div id="zqBadge" class="neighbour-badge">Available</div>
+        </div>
+        <div class="neighbour-row">
+          <div class="neighbour-info">
+            <div class="neighbour-avatar">LM</div>
+            <div>
+              <div class="neighbour-name">LI Mei (Daughter)</div>
+              <div class="neighbour-dist">Family contact</div>
+            </div>
+          </div>
+          <div id="lmBadge" class="neighbour-badge">On standby</div>
+        </div>
+      </div>
+
+      <div class="community-stat-row">
+        <span class="stat-label">Support status</span>
+        <span id="communityStatusText" class="stat-value available">Available</span>
+      </div>
+      <div class="community-stat-row">
+        <span class="stat-label">Volunteers active</span>
+        <span class="stat-value">22 in area</span>
+      </div>
+      <div class="community-stat-row">
+        <span class="stat-label">Cool room open</span>
+        <span class="stat-value cool">Community Hall B · till 6PM</span>
+      </div>
+
+      <!-- 邻居晨间签到 -->
+      <div class="checkin-block">
+        <div class="checkin-header">☀️ Morning Check-In · 3 Neighbours</div>
+        <div class="checkin-row">
+          <div class="checkin-name"><span class="checkin-dot ok"></span>CHEN Lao (76)</div>
+          <div class="checkin-time">7:42 AM</div>
+        </div>
+        <div class="checkin-row">
+          <div class="checkin-name"><span class="checkin-dot ok"></span>ZHANG Wei (68)</div>
+          <div class="checkin-time">8:05 AM</div>
+        </div>
+        <div class="checkin-row">
+          <div class="checkin-name"><span class="checkin-dot noreply"></span>LIU Auntie (81)</div>
+          <div class="checkin-time" style="color: var(--warning);">No reply</div>
+        </div>
+      </div>
+
+      <button id="helpBtn" class="btn btn-help" onclick="triggerToast('help')">
+        🆘 Request Help Now
+      </button>
+      <p class="footnote">Community response is simulated in this prototype.</p>
+    </section>
+
+    <div class="engineering-link">
+      <a href="/dashboard">View engineering dashboard →</a>
+    </div>
+  </div>
+
+  <div id="globalToast" class="toast-alert"></div>
+
+  <!-- 底部导航 -->
+  <nav class="app-bottom-nav">
+    <a href="#monitor" class="nav-tab active-tab" onclick="setActiveTab(this)">
+      <div class="nav-icon">🌡️</div>
+      <div>Monitor</div>
+    </a>
+    <a href="#route" class="nav-tab" onclick="setActiveTab(this)">
+      <div class="nav-icon">🗺️</div>
+      <div>Alerts</div>
+    </a>
+    <a href="#community" class="nav-tab" onclick="setActiveTab(this)">
+      <div class="nav-icon">🤝</div>
+      <div>Community</div>
+    </a>
+    <a href="#" class="nav-tab" onclick="setActiveTab(this)">
+      <div class="nav-icon">👤</div>
+      <div>Profile</div>
+    </a>
+  </nav>
+
+  <script>
+    // ── Toast 系统 ──
+    let toastTimer;
+    function triggerToast(action) {
+      const toast = document.getElementById('globalToast');
+      clearTimeout(toastTimer);
+
+      if (action === 'rest') {
+        toast.style.background = '#f0fdf4';
+        toast.style.color = '#15803d';
+        toast.style.border = '1px solid #bbf7d0';
+        toast.textContent = 'Rest recorded. PHAS is monitoring passively while you recover.';
+      } else if (action === 'route') {
+        toast.style.background = '#ecfdf5';
+        toast.style.color = '#065f46';
+        toast.style.border = '1px solid #a7f3d0';
+        toast.textContent = 'Street heat map opened. Shaded routes highlighted in green.';
+      } else if (action === 'help') {
+        toast.style.background = '#fef2f2';
+        toast.style.color = '#b91c1c';
+        toast.style.border = '1px solid #fecaca';
+        toast.textContent = '🆘 Alert sent. ZHANG Qiang (300m away) and your daughter Li Mei have been notified. Stay where you are.';
+      }
+
+      toast.style.display = 'block';
+      toastTimer = setTimeout(() => { toast.style.display = 'none'; }, 6000);
+    }
+
+    function setActiveTab(el) {
+      document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active-tab'));
+      el.classList.add('active-tab');
+    }
+
+    // ── 核心：行为指令层更新逻辑 ──
+    // 每个等级映射到：标题 / 行动指令 / 路线指令 / 社区状态 / 紧急程度标签
+    const LEVEL_CONFIG = {
+      1: {
+        tag:         "LEVEL 1 · SAFE",
+        title:       "You're safe to walk",
+        action:      "Route looks good. Continue your walk as planned.",
+        routeAction: "Current route: Shaded community path — 3°C cooler than main road.",
+        routeClass:  "",
+        exposure:    "Shaded path",
+        exposureClass: "cool",
+        communityTitle: "Yantian Community",
+        communityStatus: "All clear — no action needed.",
+        communityClass:  "available",
+        neighbourHeader: "Nearby Volunteers",
+        neighbourHeaderClass: "",
+        zqBadge: "Available",
+        zqBadgeClass: "",
+        lmBadge: "On standby",
+        lmBadgeClass: "",
+        helpBtnText: "🆘 Request Help Now",
+        bgColor: "#16a34a",
+        urgency: false
+      },
+      2: {
+        tag:         "LEVEL 2 · CAUTION",
+        title:       "Heat building — adjust now",
+        action:      "Slow your pace now. Drink water. Move to the shaded side of the street.",
+        routeAction: "Turn left at next junction — Commercial St is shaded and 3°C cooler. Return home by 1:00 PM.",
+        routeClass:  "level-2",
+        exposure:    "Mild exposure",
+        exposureClass: "",
+        communityTitle: "Yantian Community",
+        communityStatus: "2 volunteers nearby — available if needed.",
+        communityClass:  "available",
+        neighbourHeader: "Nearby Volunteers",
+        neighbourHeaderClass: "",
+        zqBadge: "Available",
+        zqBadgeClass: "",
+        lmBadge: "On standby",
+        lmBadgeClass: "",
+        helpBtnText: "🆘 Request Help Now",
+        bgColor: "#d97706",
+        urgency: false
+      },
+      3: {
+        tag:         "URGENT · LEVEL 3",
+        title:       "Stop and find shade",
+        action:      "Stop walking. Find a shaded seat or building entrance and sit for 5 minutes. Do not continue in direct sun.",
+        routeAction: "Do not continue on this road. Nearest cool space: Community Hall B — 80m ahead on left. Go there now.",
+        routeClass:  "level-3",
+        exposure:    "High exposure",
+        exposureClass: "hot",
+        communityTitle: "Aug 15 · Heat Wave Level 3 Active",
+        communityStatus: "Neighbour ZHANG Qiang notified — 300m away.",
+        communityClass:  "standby",
+        neighbourHeader: "NEIGHBOUR RESPONSE",
+        neighbourHeaderClass: "urgent",
+        zqBadge: "Responding",
+        zqBadgeClass: "responding",
+        lmBadge: "Notified",
+        lmBadgeClass: "responding",
+        helpBtnText: "🆘 Request Escort Home",
+        bgColor: "#ea580c",
+        urgency: true
+      },
+      4: {
+        tag:         "URGENT · LEVEL 4 — DANGER",
+        title:       "Body temperature rising — act now",
+        action:      "Stop now. Stay where you are. Help is being notified — do not continue walking alone.",
+        routeAction: "Stay here. Nearest cool space: Farmer's Market (indoor) — 50m. Wait for ZHANG Qiang to escort you.",
+        routeClass:  "level-4",
+        exposure:    "Extreme exposure",
+        exposureClass: "hot",
+        communityTitle: "EMERGENCY ACTIVE",
+        communityStatus: "ZHANG Qiang responding · Li Mei notified.",
+        communityClass:  "urgent",
+        neighbourHeader: "EMERGENCY RESPONSE",
+        neighbourHeaderClass: "urgent",
+        zqBadge: "En route",
+        zqBadgeClass: "urgent",
+        lmBadge: "Calling now",
+        lmBadgeClass: "urgent",
+        helpBtnText: "📞 Call for Help Now",
+        bgColor: "#dc2626",
+        urgency: true
+      }
+    };
+
+    function applyLevel(level) {
+      const cfg = LEVEL_CONFIG[level] || LEVEL_CONFIG[1];
+
+      // 状态卡
+      document.getElementById('statusCard').style.backgroundColor = cfg.bgColor;
+      document.getElementById('urgencyTag').textContent = cfg.tag;
+      document.getElementById('levelTitle').textContent = cfg.title;
+      document.getElementById('actionInstruction').textContent = cfg.action;
+
+      // 路线块
+      const routeBlock = document.getElementById('routeActionBlock');
+      routeBlock.className = 'route-action-block ' + cfg.routeClass;
+      document.getElementById('routeActionText').textContent = cfg.routeAction;
+      const expEl = document.getElementById('exposureValue');
+      expEl.textContent = cfg.exposure;
+      expEl.className = 'route-info-value ' + cfg.exposureClass;
+
+      // 社区块
+      document.getElementById('communityTitle').textContent = cfg.communityTitle;
+      const csEl = document.getElementById('communityStatusText');
+      csEl.textContent = cfg.communityStatus;
+      csEl.className = 'stat-value ' + cfg.communityClass;
+
+      const nhEl = document.getElementById('neighbourHeader');
+      nhEl.textContent = cfg.neighbourHeader;
+      nhEl.className = 'neighbour-header ' + cfg.neighbourHeaderClass;
+
+      const zqEl = document.getElementById('zqBadge');
+      zqEl.textContent = cfg.zqBadge;
+      zqEl.className = 'neighbour-badge ' + cfg.zqBadgeClass;
+
+      const lmEl = document.getElementById('lmBadge');
+      lmEl.textContent = cfg.lmBadge;
+      lmEl.className = 'neighbour-badge ' + cfg.lmBadgeClass;
+
+      document.getElementById('helpBtn').textContent = cfg.helpBtnText;
+    }
+
+    // ── 数据拉取 ──
+    async function fetchData() {
+      try {
+        const res = await fetch('/data');
+        if (!res.ok) throw new Error("Offline");
+        const data = await res.json();
+
+        document.getElementById('errorBanner').style.display = 'none';
+
+        // 传感器数值
+        const tempVal = (Number.isFinite(data.temp) && !isNaN(data.temp)) ? data.temp.toFixed(1) : '-';
+        const humVal  = (Number.isFinite(data.humidity) && !isNaN(data.humidity)) ? data.humidity.toFixed(0) : '-';
+        document.getElementById('temp').textContent = tempVal;
+        document.getElementById('hum').textContent  = humVal;
+
+        // 温湿度副标签
+        const tempNum = parseFloat(tempVal);
+        const tempSubEl = document.getElementById('tempSub');
+        if (tempNum >= 34) { tempSubEl.className = 'metric-sub elevated'; tempSubEl.textContent = 'Very high'; }
+        else if (tempNum >= 31) { tempSubEl.className = 'metric-sub elevated'; tempSubEl.textContent = 'Elevated'; }
+        else { tempSubEl.className = 'metric-sub normal'; tempSubEl.textContent = 'Normal range'; }
+
+        const humNum = parseFloat(humVal);
+        const humSubEl = document.getElementById('humSub');
+        if (humNum >= 80) { humSubEl.className = 'metric-sub elevated'; humSubEl.textContent = 'High humidity'; }
+        else { humSubEl.className = 'metric-sub normal'; humSubEl.textContent = 'Normal range'; }
+
+        // 运动数据
+        const aMag = (Number.isFinite(data.accelMag) && !isNaN(data.accelMag)) ? data.accelMag.toFixed(2) : '-';
+        const gMag = (Number.isFinite(data.gyroMag)  && !isNaN(data.gyroMag))  ? data.gyroMag.toFixed(2)  : '-';
+        document.getElementById('motionText').textContent = `Accel: ${aMag} m/s²  ·  Gyro: ${gMag} rad/s`;
+
+        // 行为指令层：根据等级应用所有内容
+        applyLevel(data.level || 1);
+
+      } catch (err) {
+        console.error(err);
+        document.getElementById('errorBanner').style.display = 'block';
+      }
+    }
+
+    fetchData();
+    setInterval(fetchData, 1000);
+  </script>
+</body>
+</html>
+)rawliteral";
+
+// =========================================================================
+// 工程看板 (/dashboard) — 保持原版不变
+// =========================================================================
+const char INDEX_HTML_DASHBOARD[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PHAS Engineering Dashboard</title>
+  <style>
+    :root {
+      --bg: #103b2f;
+      --card: #ffffff;
+      --text-dark: #111827;
+      --text-muted: #4b5563;
+      --danger: #dc2626;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0; padding: 24px;
+      background: var(--bg);
+      color: var(--text-dark);
+    }
+    .container { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+    .header-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    .title h1 { font-size: 26px; font-weight: 800; color: white; margin: 0; }
+    .title p  { font-size: 13px; color: rgba(255,255,255,0.7); margin-top: 2px; }
+    .back-btn {
+      color: #ffffff; text-decoration: none; font-weight: 700;
+      background: rgba(255,255,255,0.15); padding: 12px 20px;
+      border-radius: 14px; font-size: 14px; transition: background 0.2s;
+    }
+    .back-btn:hover { background: rgba(255,255,255,0.25); }
+    .error-banner { background-color: var(--danger); color: white; padding: 14px; border-radius: 14px; text-align: center; font-weight: bold; display: none; }
+    .status-panel {
+      color: white; border-radius: 24px; padding: 24px;
+      box-shadow: 0 8px 25px rgba(0,0,0,0.15); transition: background-color 0.4s ease;
+    }
+    .panel-label  { font-size: 12px; font-weight: 700; opacity: 0.8; text-transform: uppercase; letter-spacing: 1px; }
+    .panel-level  { font-size: 34px; font-weight: 900; margin: 6px 0 10px 0; }
+    .panel-advice { font-size: 16px; opacity: 0.95; line-height: 1.4; }
+    .meta-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 16px; border-top: 1px solid rgba(255,255,255,0.15); padding-top: 14px; font-size: 13px; }
+    .meta-item span { font-weight: 700; }
+    .grid-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+    .card { background: var(--card); border-radius: 20px; padding: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+    .card-label { font-size: 13px; color: var(--text-muted); font-weight: 700; margin-bottom: 6px; }
+    .card-value { font-size: 32px; font-weight: 800; }
+    .chart-box { background: var(--card); border-radius: 24px; padding: 24px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+    .chart-header { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+    .chart-legend { font-size: 12px; color: var(--text-muted); margin-bottom: 12px; }
+    canvas { width: 100%; height: 220px; display: block; background: #ffffff; border-radius: 12px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div id="errorBanner" class="error-banner">⚠️ Device connection lost</div>
+    <div class="header-bar">
+      <div class="title">
+        <h1>PHAS Engineering Dashboard</h1>
+        <p>Implementation Evidence & Signal Verification Core</p>
+      </div>
+      <a class="back-btn" href="/">← Switch to User App</a>
+    </div>
+    <div id="statusPanel" class="status-panel" style="background:#6b7280;">
+      <div class="panel-label">System State Machine</div>
+      <div id="levelText" class="panel-level">LOADING...</div>
+      <div id="advice" class="panel-advice">Synchronizing...</div>
+      <div class="meta-row">
+        <div class="meta-item">Diagnostics: <span id="statusText">-</span></div>
+        <div class="meta-item">IP Target: <span id="ipText">-</span></div>
+        <div class="meta-item">Device Live Counter: <span id="lastUpdate">-</span></div>
+      </div>
+    </div>
+    <div class="grid-metrics">
+      <div class="card"><div class="card-label">Temperature</div><div class="card-value"><span id="temp">-</span> °C</div></div>
+      <div class="card"><div class="card-label">Humidity</div><div class="card-value"><span id="hum">-</span> %</div></div>
+      <div class="card"><div class="card-label">Accel Magnitude</div><div class="card-value"><span id="accelMag">-</span></div></div>
+      <div class="card"><div class="card-label">Gyro Magnitude</div><div class="card-value"><span id="gyroMag">-</span></div></div>
+    </div>
+    <div class="chart-box">
+      <div class="chart-header">Microclimate Stream Log (SHT31)</div>
+      <div class="chart-legend"><span style="color:#dc2626; font-weight:bold;">━</span> Temp (°C) &nbsp;&nbsp;&nbsp;&nbsp; <span style="color:#2563eb; font-weight:bold;">━</span> Humidity (%)</div>
+      <canvas id="thChart" width="900" height="220"></canvas>
+    </div>
+    <div class="chart-box">
+      <div class="chart-header">PHAS Filtered Risk Curve</div>
+      <div class="chart-legend"><span style="color:#7c3aed; font-weight:bold;">━</span> Evaluated State Level (1–4 Matrix)</div>
+      <canvas id="phasChart" width="900" height="220"></canvas>
+    </div>
+  </div>
+
+  <script>
+    function drawLineChart(canvasId, datasets, minY, maxY) {
+      const canvas = document.getElementById(canvasId);
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width; const h = canvas.height;
+      const pad = 30;
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#f3f4f6'; ctx.lineWidth = 1;
+      for (let i = 0; i <= 4; i++) {
+        const y = pad + (h - 2 * pad) * i / 4;
+        ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(w - pad, y); ctx.stroke();
+      }
+      ctx.strokeStyle = '#9ca3af';
+      ctx.beginPath(); ctx.moveTo(pad, pad); ctx.lineTo(pad, h - pad); ctx.lineTo(w - pad, h - pad); ctx.stroke();
+      datasets.forEach(ds => {
+        const arr = ds.data || []; if (arr.length < 2) return;
+        ctx.strokeStyle = ds.color; ctx.lineWidth = 2.5; ctx.beginPath();
+        for (let i = 0; i < arr.length; i++) {
+          const x = pad + (w - 2 * pad) * i / Math.max(1, arr.length - 1);
+          const y = h - pad - ((arr[i] - minY) / Math.max(0.1, maxY - minY)) * (h - 2 * pad);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      });
+    }
+
+    async function fetchData() {
+      try {
+        const res = await fetch('/data');
+        if (!res.ok) throw new Error("Fault");
+        const data = await res.json();
+        document.getElementById('errorBanner').style.display = 'none';
+        document.getElementById('temp').textContent     = (Number.isFinite(data.temp) && !isNaN(data.temp)) ? data.temp.toFixed(2) : '-';
+        document.getElementById('hum').textContent      = (Number.isFinite(data.humidity) && !isNaN(data.humidity)) ? data.humidity.toFixed(2) : '-';
+        document.getElementById('accelMag').textContent = (Number.isFinite(data.accelMag) && !isNaN(data.accelMag)) ? data.accelMag.toFixed(2) : '-';
+        document.getElementById('gyroMag').textContent  = (Number.isFinite(data.gyroMag) && !isNaN(data.gyroMag)) ? data.gyroMag.toFixed(2) : '-';
+        document.getElementById('levelText').textContent = "PHAS LEVEL " + data.level + " [" + data.levelText + "]";
+        document.getElementById('advice').textContent    = data.advice;
+        document.getElementById('statusText').textContent = data.status;
+        document.getElementById('ipText').textContent    = data.ip;
+        document.getElementById('lastUpdate').textContent = data.lastUpdateSec + " s";
+        document.getElementById('statusPanel').style.background = data.color;
+        const tempHist  = data.tempHistory  || [];
+        const humHist   = data.humHistory   || [];
+        const levelHist = data.levelHistory || [];
+        let thMin = 0, thMax = 100;
+        if (tempHist.length > 0 || humHist.length > 0) {
+          const merged = tempHist.concat(humHist).filter(v => !isNaN(v) && v !== null);
+          if (merged.length > 0) {
+            thMin = Math.min(...merged) - 2; thMax = Math.max(...merged) + 2;
+            if (thMax - thMin < 10) thMax = thMin + 10;
+          }
+        }
+        drawLineChart('thChart',   [{ data: tempHist, color: '#dc2626' }, { data: humHist, color: '#2563eb' }], thMin, thMax);
+        drawLineChart('phasChart', [{ data: levelHist, color: '#7c3aed' }], 1, 4);
+      } catch (err) {
+        console.error(err);
+        document.getElementById('errorBanner').style.display = 'block';
+      }
+    }
+
+    fetchData();
+    setInterval(fetchData, 1000);
+  </script>
+</body>
+</html>
+)rawliteral";
+
+// =========================================================================
+// handleData：新增 levelTitle / routeAction / communityStatus 字段
+// =========================================================================
+void handleSimple() {
+  server.send(200, "text/html", INDEX_HTML_SIMPLE);
+}
+
+void handleDashboard() {
+  server.send(200, "text/html", INDEX_HTML_DASHBOARD);
+}
+
+void handleData() {
+  String json = "{";
+  json += "\"temp\":"       + String(isnan(latestTempC)    ? 0.0f : latestTempC,    2) + ",";
+  json += "\"humidity\":"   + String(isnan(latestHumidity) ? 0.0f : latestHumidity, 2) + ",";
+  json += "\"accelMag\":"   + String(latestAccelMag, 2) + ",";
+  json += "\"gyroMag\":"    + String(latestGyroMag,  2) + ",";
+  json += "\"ax\":"         + String(latestAx, 2) + ",";
+  json += "\"ay\":"         + String(latestAy, 2) + ",";
+  json += "\"az\":"         + String(latestAz, 2) + ",";
+  json += "\"gx\":"         + String(latestGx, 2) + ",";
+  json += "\"gy\":"         + String(latestGy, 2) + ",";
+  json += "\"gz\":"         + String(latestGz, 2) + ",";
+  json += "\"level\":"      + String((int)currentLevel) + ",";
+  json += "\"levelText\":\"" + latestLevelText + "\",";
+  // 行为指令层三个核心字段
+  json += "\"advice\":\"" + latestAdvice + "\",";
+  json += "\"status\":\"" + latestStatus + "\",";
+  json += "\"ip\":\""     + latestIP     + "\",";
+  json += "\"color\":\""  + levelColor(currentLevel) + "\",";
+  json += "\"lastUpdateSec\":" + String(lastUpdateMs / 1000) + ",";
+  json += "\"tempHistory\":"   + arrayToJsonFloat(tempHistory,  historyCount) + ",";
+  json += "\"humHistory\":"    + arrayToJsonFloat(humHistory,   historyCount) + ",";
+  json += "\"levelHistory\":"  + arrayToJsonInt(levelHistory,   historyCount);
+  json += "}";
+  server.send(200, "application/json", json);
+}
+
+// =========================================================================
+// Wi-Fi 启动
+// =========================================================================
+void startWiFi() {
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  Serial.print("Connecting to WiFi");
+  unsigned long startAttempt = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - startAttempt < 15000) {
+    delay(500); Serial.print(".");
+  }
+  Serial.println();
+  if (WiFi.status() == WL_CONNECTED) {
+    latestStatus = "WiFi connected";
+    latestIP = WiFi.localIP().toString();
+    Serial.print("Connected! IP: "); Serial.println(latestIP);
+  } else {
+    Serial.println("WiFi failed, starting AP mode...");
+    WiFi.mode(WIFI_AP);
+    WiFi.softAP(AP_SSID, AP_PASS);
+    latestStatus = "AP mode";
+    latestIP = WiFi.softAPIP().toString();
+    Serial.print("AP IP: "); Serial.println(latestIP);
+  }
+}
+
+// =========================================================================
+// 传感器更新
+// =========================================================================
+void updateSensorData() {
+  if (!sht31Ready || !mpuReady) return;
+
+  float tempC    = sht31.readTemperature();
+  float humidity = sht31.readHumidity();
+  if (isnan(tempC) || isnan(humidity)) {
+    latestStatus = "SHT31 read failed"; return;
+  }
+
+  sensors_event_t a, g, temp;
+  mpu.getEvent(&a, &g, &temp);
+
+  float accelMag = magnitude3(a.acceleration.x, a.acceleration.y, a.acceleration.z);
+  float gyroMag  = magnitude3(g.gyro.x, g.gyro.y, g.gyro.z);
+
+  PHASLevel instantLevel = evaluateInstantLevel(tempC, humidity, accelMag, gyroMag);
+  currentLevel = smoothLevel(instantLevel);
+
+  latestTempC = tempC; latestHumidity = humidity;
+  latestAccelMag = accelMag; latestGyroMag = gyroMag;
+  latestAx = a.acceleration.x; latestAy = a.acceleration.y; latestAz = a.acceleration.z;
+  latestGx = g.gyro.x; latestGy = g.gyro.y; latestGz = g.gyro.z;
+
+  latestLevelText = levelToString(currentLevel);
+  latestAdvice    = getAdvice(currentLevel);   // 行为指令
+  latestStatus    = "Sensors OK";
+  lastUpdateMs    = millis();
+
+  pushHistory(latestTempC, latestHumidity, (int)currentLevel);
+
+  Serial.println("========================================");
+  Serial.printf("Temp: %.2f C | Hum: %.2f %%\n", latestTempC, latestHumidity);
+  Serial.printf("PHAS Level: %d - %s\n", (int)currentLevel, latestLevelText.c_str());
+  Serial.printf("Action: %s\n", latestAdvice.c_str());
+  Serial.println("========================================");
+}
+
+// =========================================================================
+// Setup
+// =========================================================================
+void setup() {
+  Serial.begin(115200);
+  delay(2000);
+
+  for (int i = 0; i < HISTORY_SIZE; i++) {
+    tempHistory[i] = 0; humHistory[i] = 0; levelHistory[i] = 1;
+  }
+
+  Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
+  Wire.setClock(100000);
+  delay(200);
+
+  Serial.println("PHAS web system start");
+  scanI2C();
+
+  if (sht31.begin(0x44)) {
+    sht31Ready = true; Serial.println("SHT31 OK");
+  } else {
+    Serial.println("SHT31 not found!"); latestStatus = "SHT31 error";
+  }
+
+  if (mpu.begin(0x68, &Wire)) {
+    mpuReady = true; Serial.println("MPU6050 OK");
+    mpu.setAccelerometerRange(MPU6050_RANGE_8_G);
+    mpu.setGyroRange(MPU6050_RANGE_500_DEG);
+    mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);
+  } else {
+    Serial.println("MPU6050 not found!"); latestStatus = "MPU6050 error";
+  }
+
+  startWiFi();
+
+  server.on("/",          handleSimple);
+  server.on("/simple",    handleSimple);
+  server.on("/dashboard", handleDashboard);
+  server.on("/data",      handleData);
+  server.begin();
+
+  Serial.println("Web server ready");
+}
+
+// =========================================================================
+// Loop
+// =========================================================================
+void loop() {
+  server.handleClient();
+
+  static unsigned long lastRead = 0;
+  if (millis() - lastRead >= 1000) {
+    lastRead = millis();
+    updateSensorData();
+  }
+}

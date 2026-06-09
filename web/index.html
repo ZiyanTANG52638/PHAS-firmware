@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>PHAS · Heat Protection</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-container">
+
+    <!-- Error Banner -->
+    <div id="errorBanner" class="error-banner">⚠️ Device connection lost — Connect to <strong>PHAS-Device</strong> WiFi, then open <strong>http://192.168.4.1</strong></div>
+
+    <!-- ── Header ── -->
+    <div class="app-header">
+      <div class="header-left">
+        <h1>Hello, WANG Fang</h1>
+        <p>Here's your heat status today</p>
+      </div>
+      <div class="header-bell">🔔</div>
+    </div>
+
+    <!-- ① Monitor Section: Main Status Card + Sensor Metrics -->
+    <section id="monitor">
+
+      <!-- Main Status Card -->
+      <div id="statusCard" class="status-card" style="background: #16a34a;">
+        <div id="urgencyTag" class="status-urgency-tag">Current Heat Status</div>
+        <div id="levelTitle" class="status-title">You're safe to walk</div>
+        <div id="actionInstruction" class="status-action">
+          Route looks good. Continue your walk as planned.
+        </div>
+      </div>
+
+      <!-- Temperature & Humidity Metrics -->
+      <div class="metrics-row">
+        <div class="metric-card">
+          <div class="metric-label">Street Temp</div>
+          <div class="metric-value">
+            <span id="temp">-</span>
+            <span class="metric-unit">°C</span>
+          </div>
+          <div id="tempSub" class="metric-sub normal">Sensor reading</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Humidity</div>
+          <div class="metric-value">
+            <span id="hum">-</span>
+            <span class="metric-unit">%</span>
+          </div>
+          <div id="humSub" class="metric-sub normal">Sensor reading</div>
+        </div>
+      </div>
+
+      <!-- Body Movement Card -->
+      <div class="section-card" style="padding: 16px;">
+        <div class="metric-label">Body Movement</div>
+        <div id="motionText" style="font-size:15px; font-weight:700; color: var(--text-dark); margin-top:4px;">
+          Awaiting telemetry...
+        </div>
+      </div>
+
+      <button class="btn btn-secondary" onclick="triggerToast('rest')">I am resting</button>
+    </section>
+
+    <!-- ② Route Guidance Section -->
+    <section id="route" class="section-card">
+      <div class="section-label">Route Guidance</div>
+      <div class="section-title">Your Street Right Now</div>
+
+      <!-- Route Action Block (updates with PHAS level) -->
+      <div id="routeActionBlock" class="route-action-block">
+        <div class="route-action-label">What to do →</div>
+        <div id="routeActionText" class="route-action-text">
+          Current route is shaded — 3°C cooler than main road.
+        </div>
+      </div>
+
+      <div class="route-info-row">
+        <span class="route-info-label">Current exposure</span>
+        <span id="exposureValue" class="route-info-value cool">Shaded path</span>
+      </div>
+      <div class="route-info-row">
+        <span class="route-info-label">Nearest cool space</span>
+        <span class="route-info-value cool">Community Hall B · 80m</span>
+      </div>
+      <div class="route-info-row">
+        <span class="route-info-label">Temp difference</span>
+        <span class="route-info-value">3°C cooler on shaded path</span>
+      </div>
+
+      <button class="btn btn-outline" onclick="triggerToast('route')">View on Map</button>
+      <p class="footnote">Route guidance is simulated for prototype demonstration.</p>
+    </section>
+
+    <!-- ③ Community Support Section -->
+    <section id="community" class="section-card">
+      <div class="section-label">Community Support</div>
+      <div class="section-title" id="communityTitle">Yantian Community</div>
+
+      <!-- Neighbour Response Block (updates with PHAS level) -->
+      <div id="neighbourBlock" class="neighbour-block">
+        <div id="neighbourHeader" class="neighbour-header">Nearby Volunteers</div>
+        <div class="neighbour-row">
+          <div class="neighbour-info">
+            <div class="neighbour-avatar">ZQ</div>
+            <div>
+              <div class="neighbour-name">ZHANG Qiang</div>
+              <div class="neighbour-dist">300m away · Farmer's Market</div>
+            </div>
+          </div>
+          <div id="zqBadge" class="neighbour-badge">Available</div>
+        </div>
+        <div class="neighbour-row">
+          <div class="neighbour-info">
+            <div class="neighbour-avatar">LM</div>
+            <div>
+              <div class="neighbour-name">LI Mei (Daughter)</div>
+              <div class="neighbour-dist">Family contact</div>
+            </div>
+          </div>
+          <div id="lmBadge" class="neighbour-badge">On standby</div>
+        </div>
+      </div>
+
+      <!-- Community Stats -->
+      <div class="community-stat-row">
+        <span class="stat-label">Support status</span>
+        <span id="communityStatusText" class="stat-value available">All clear — no action needed.</span>
+      </div>
+      <div class="community-stat-row">
+        <span class="stat-label">Volunteers active</span>
+        <span class="stat-value">22 in area</span>
+      </div>
+      <div class="community-stat-row">
+        <span class="stat-label">Cool room open</span>
+        <span class="stat-value" style="color: var(--safe);">Community Hall B · till 6PM</span>
+      </div>
+
+      <!-- Morning Check-In Block -->
+      <div class="checkin-block">
+        <div class="checkin-header">☀️ Morning Check-In · 3 Neighbours</div>
+        <div class="checkin-row">
+          <div class="checkin-name"><span class="checkin-dot ok"></span>CHEN Lao (76)</div>
+          <div class="checkin-time">7:42 AM</div>
+        </div>
+        <div class="checkin-row">
+          <div class="checkin-name"><span class="checkin-dot ok"></span>ZHANG Wei (68)</div>
+          <div class="checkin-time">8:05 AM</div>
+        </div>
+        <div class="checkin-row">
+          <div class="checkin-name"><span class="checkin-dot noreply"></span>LIU Auntie (81)</div>
+          <div class="checkin-time" style="color: var(--warning);">No reply</div>
+        </div>
+      </div>
+
+      <button id="helpBtn" class="btn btn-help" onclick="triggerToast('help')">
+        🆘 Request Help Now
+      </button>
+      <p class="footnote">Community response is simulated in this prototype.</p>
+    </section>
+
+    <!-- Engineering Dashboard Link -->
+    <div class="engineering-link">
+      <a href="dashboard.html">View engineering dashboard →</a>
+    </div>
+
+  </div><!-- /.app-container -->
+
+  <!-- Toast Notification -->
+  <div id="globalToast" class="toast-alert"></div>
+
+  <!-- Bottom Navigation -->
+  <nav class="app-bottom-nav">
+    <a href="#monitor" class="nav-tab active-tab" onclick="setActiveTab(this)">
+      <div class="nav-icon">🌡️</div>
+      <div>Monitor</div>
+    </a>
+    <a href="#route" class="nav-tab" onclick="setActiveTab(this)">
+      <div class="nav-icon">🗺️</div>
+      <div>Alerts</div>
+    </a>
+    <a href="#community" class="nav-tab" onclick="setActiveTab(this)">
+      <div class="nav-icon">🤝</div>
+      <div>Community</div>
+    </a>
+    <a href="#" class="nav-tab" onclick="setActiveTab(this)">
+      <div class="nav-icon">👤</div>
+      <div>Profile</div>
+    </a>
+  </nav>
+
+  <script src="app.js"></script>
+</body>
+</html>

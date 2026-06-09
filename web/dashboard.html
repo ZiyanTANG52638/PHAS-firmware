@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PHAS Engineering Dashboard</title>
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+  <div class="container">
+
+    <!-- Error Banner -->
+    <div id="errorBanner" class="error-banner">⚠️ Device connection lost — Connect to <strong>PHAS-Device</strong> WiFi, then open <strong>http://192.168.4.1</strong></div>
+
+    <!-- ── Header ── -->
+    <div class="header-bar">
+      <div class="title">
+        <h1>PHAS Engineering Dashboard</h1>
+        <p>Implementation Evidence &amp; Signal Verification Core</p>
+      </div>
+      <a class="back-btn" href="index.html">← Switch to User App</a>
+    </div>
+
+    <!-- ── Live System State Panel ── -->
+    <div id="statusPanel" class="status-panel" style="background:#6b7280;">
+      <div class="panel-label">System State Machine</div>
+      <div id="levelText" class="panel-level">LOADING...</div>
+      <div id="advice" class="panel-advice">Synchronizing...</div>
+      <div class="meta-row">
+        <div class="meta-item">Diagnostics: <span id="statusText">-</span></div>
+        <div class="meta-item">IP Target: <span id="ipText">-</span></div>
+        <div class="meta-item">Device Live Counter: <span id="lastUpdate">-</span></div>
+      </div>
+    </div>
+
+    <!-- ── Sensor Metric Cards ── -->
+    <div class="grid-metrics">
+      <div class="card">
+        <div class="card-label">Temperature</div>
+        <div class="card-value"><span id="temp">-</span> °C</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Humidity</div>
+        <div class="card-value"><span id="hum">-</span> %</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Accel Magnitude</div>
+        <div class="card-value"><span id="accelMag">-</span></div>
+      </div>
+      <div class="card">
+        <div class="card-label">Gyro Magnitude</div>
+        <div class="card-value"><span id="gyroMag">-</span></div>
+      </div>
+    </div>
+
+    <!-- ── Temperature / Humidity Chart ── -->
+    <div class="chart-box">
+      <div class="chart-header">Microclimate Stream Log (SHT31)</div>
+      <div class="chart-legend">
+        <span style="color:#dc2626; font-weight:bold;">━</span> Temp (°C)
+        &nbsp;&nbsp;&nbsp;&nbsp;
+        <span style="color:#2563eb; font-weight:bold;">━</span> Humidity (%)
+      </div>
+      <canvas id="thChart" width="900" height="220"></canvas>
+    </div>
+
+    <!-- ── PHAS Risk Level Chart ── -->
+    <div class="chart-box">
+      <div class="chart-header">PHAS Filtered Risk Curve</div>
+      <div class="chart-legend">
+        <span style="color:#7c3aed; font-weight:bold;">━</span> Evaluated State Level (1–4 Matrix)
+      </div>
+      <canvas id="phasChart" width="900" height="220"></canvas>
+    </div>
+
+  </div><!-- /.container -->
+
+  <script src="dashboard.js"></script>
+</body>
+</html>

@@ -1,0 +1,1236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>PHAS · Heat Protection</title>
+  
+  <!-- Inter & SF-Pro system font stack -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <style>
+    /* ── Core Design Tokens ── */
+    :root {
+      --font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      
+      /* Theme Gradients */
+      --bg-gradient-safe: linear-gradient(135deg, #072e27 0%, #0d4a3e 50%, #051d18 100%);
+      --bg-gradient-caution: linear-gradient(135deg, #2e2407 0%, #4a390d 50%, #1d1505 100%);
+      --bg-gradient-warning: linear-gradient(135deg, #381a04 0%, #5c2b06 50%, #241103 100%);
+      --bg-gradient-danger: linear-gradient(135deg, #300609 0%, #4c0e12 50%, #1e0304 100%);
+      --bg-gradient-extreme: linear-gradient(135deg, #2a0307 0%, #450a0a 50%, #1c0002 100%);
+
+      /* Status Colors (Premium Palette) */
+      --safe: #22c55e;
+      --safe-bg: rgba(34, 197, 94, 0.15);
+      --safe-border: rgba(34, 197, 94, 0.3);
+      
+      --caution: #eab308;
+      --caution-bg: rgba(234, 179, 8, 0.15);
+      --caution-border: rgba(234, 179, 8, 0.3);
+
+      --danger: #ef4444;
+      --danger-bg: rgba(239, 68, 68, 0.15);
+      --danger-border: rgba(239, 68, 68, 0.3);
+
+      --text-dark: #0f172a;
+      --text-muted: #64748b;
+      --text-white: #ffffff;
+      --text-white-muted: rgba(255, 255, 255, 0.7);
+
+      /* Shadow & Glass Systems */
+      --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.05);
+      --shadow-md: 0 12px 24px rgba(0, 0, 0, 0.12);
+      --shadow-lg: 0 20px 40px rgba(0, 0, 0, 0.18), inset 0 1px 1px rgba(255, 255, 255, 0.5);
+      
+      /* Timing */
+      --transition-base: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* ── Global Reset & Base Styling ── */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      font-family: var(--font-family);
+      color: var(--text-dark);
+      background: var(--bg-gradient-safe);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      transition: background 0.8s ease;
+      overflow-x: hidden;
+    }
+
+    /* Scrollbar refinement */
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(0, 0, 0, 0.1);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 4px;
+    }
+
+    /* ── App Container (Mobile Mockup Shell) ── */
+    .app-container {
+      width: 100%;
+      max-width: 440px;
+      min-height: 100vh;
+      padding: 24px 20px 110px 20px;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* ── Custom Demo State Switcher (Prototype helper) ── */
+    .demo-bar {
+      background: rgba(15, 23, 42, 0.4);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      padding: 10px 14px;
+      margin-bottom: 8px;
+      z-index: 100;
+    }
+    .demo-bar-title {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-white-muted);
+      margin-bottom: 8px;
+      text-align: center;
+    }
+    .demo-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .demo-btn {
+      flex: 1;
+      min-width: 70px;
+      padding: 8px 4px;
+      font-size: 11px;
+      font-weight: 600;
+      border-radius: 10px;
+      border: none;
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text-white);
+      cursor: pointer;
+      transition: var(--transition-base);
+    }
+    .demo-btn:hover {
+      background: rgba(255, 255, 255, 0.2);
+    }
+    .demo-btn.active {
+      background: #ffffff;
+      color: #0f172a;
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* ── Micro-Animations ── */
+    @keyframes slideUp {
+      from {
+        opacity: 0;
+        transform: translateY(24px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    section {
+      animation: slideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    section:nth-of-type(1) { animation-delay: 0.05s; }
+    section:nth-of-type(2) { animation-delay: 0.15s; }
+    section:nth-of-type(3) { animation-delay: 0.25s; }
+
+    /* ── Error & Connection Banner ── */
+    .error-banner {
+      background: rgba(239, 68, 68, 0.95);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--text-white);
+      padding: 14px 18px;
+      border-radius: 16px;
+      font-size: 12px;
+      line-height: 1.5;
+      text-align: center;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      box-shadow: var(--shadow-md);
+      display: none; /* Controlled dynamically */
+      animation: slideUp 0.4s ease;
+    }
+
+    /* ── App Header ── */
+    .app-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 4px;
+      color: var(--text-white);
+    }
+    .header-left h1 {
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      line-height: 1.2;
+    }
+    .header-left p {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-white-muted);
+      margin-top: 4px;
+    }
+    .header-bell {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      cursor: pointer;
+      transition: var(--transition-base);
+    }
+    .header-bell:active {
+      transform: scale(0.92);
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    /* ── Base Glassmorphism Card Style ── */
+    .section-card {
+      background: rgba(255, 252, 249, 0.94);
+      backdrop-filter: blur(20px) saturate(190%);
+      -webkit-backdrop-filter: blur(20px) saturate(190%);
+      border-radius: 24px;
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      box-shadow: var(--shadow-lg);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      transition: var(--transition-base);
+    }
+
+    /* ── ① Monitor Section Specifics ── */
+    /* Dynamic Status Card */
+    .status-card {
+      border-radius: 24px;
+      padding: 28px 24px;
+      color: var(--text-white);
+      transition: var(--transition-base);
+      box-shadow: var(--shadow-lg);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      position: relative;
+      overflow: hidden;
+      margin-bottom: 20px;
+    }
+    .status-card::before {
+      content: '';
+      position: absolute;
+      top: -50%;
+      left: -50%;
+      width: 200%;
+      height: 200%;
+      background: radial-gradient(circle, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0) 70%);
+      pointer-events: none;
+    }
+    .status-urgency-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      padding: 6px 12px;
+      border-radius: 30px;
+      background: rgba(255, 255, 255, 0.2);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      margin-bottom: 16px;
+    }
+    .status-title {
+      font-size: 28px;
+      font-weight: 800;
+      line-height: 1.25;
+      letter-spacing: -0.5px;
+      margin-bottom: 8px;
+    }
+    .status-action {
+      font-size: 14px;
+      line-height: 1.5;
+      opacity: 0.95;
+      font-weight: 500;
+    }
+
+    /* Metric Cards Grid */
+    .metrics-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    .metric-card {
+      background: rgba(255, 252, 249, 0.94);
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      border-radius: 20px;
+      padding: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      box-shadow: var(--shadow-md);
+      transition: var(--transition-base);
+    }
+    .metric-card:active {
+      transform: scale(0.97);
+    }
+    .metric-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+    .metric-value {
+      font-size: 38px;
+      font-weight: 300;
+      color: var(--text-dark);
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+      display: flex;
+      align-items: baseline;
+    }
+    .metric-unit {
+      font-size: 18px;
+      font-weight: 600;
+      margin-left: 2px;
+      color: var(--text-muted);
+    }
+    .metric-sub {
+      font-size: 12px;
+      font-weight: 600;
+      margin-top: 8px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .metric-sub.normal { color: #16a34a; }
+    .metric-sub.alert { color: #dc2626; }
+
+    /* Motion telemetry card */
+    .motion-card {
+      background: rgba(255, 252, 249, 0.94);
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      border-radius: 20px;
+      padding: 18px 20px;
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      box-shadow: var(--shadow-md);
+      margin-bottom: 16px;
+    }
+    .motion-value {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text-dark);
+      margin-top: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--safe);
+      box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.2);
+      animation: pulse 1.8s infinite;
+    }
+    @keyframes pulse {
+      0% { transform: scale(0.9); box-shadow: 0 0 0 0px rgba(34, 197, 94, 0.4); }
+      70% { transform: scale(1.1); box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); }
+      100% { transform: scale(0.9); box-shadow: 0 0 0 0px rgba(34, 197, 94, 0); }
+    }
+
+    /* ── Typography & Label refinement ── */
+    .section-label {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: var(--text-muted);
+    }
+    .section-title {
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--text-dark);
+      letter-spacing: -0.3px;
+      line-height: 1.2;
+    }
+
+    /* ── ② Route Guidance Section Elements ── */
+    .route-action-block {
+      background: rgba(13, 148, 136, 0.08);
+      border: 1px solid rgba(13, 148, 136, 0.18);
+      border-radius: 16px;
+      padding: 16px;
+      margin: 4px 0;
+      transition: var(--transition-base);
+    }
+    .route-action-label {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: #0d9488;
+      margin-bottom: 6px;
+    }
+    .route-action-text {
+      font-size: 14px;
+      font-weight: 600;
+      color: #0f172a;
+      line-height: 1.4;
+    }
+    .route-info-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 0;
+      border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+      font-size: 14px;
+    }
+    .route-info-row:last-of-type {
+      border-bottom: none;
+    }
+    .route-info-label {
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+    .route-info-value {
+      font-weight: 700;
+      color: var(--text-dark);
+    }
+    .route-info-value.cool {
+      color: #0d9488;
+      background: rgba(13, 148, 136, 0.08);
+      padding: 4px 10px;
+      border-radius: 30px;
+      font-size: 13px;
+    }
+
+    /* ── ③ Community Section Elements ── */
+    .neighbour-block {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background: rgba(0, 0, 0, 0.02);
+      padding: 16px;
+      border-radius: 18px;
+      border: 1px solid rgba(0, 0, 0, 0.04);
+    }
+    .neighbour-header {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+    .neighbour-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+    }
+    .neighbour-info {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    
+    /* Elegant Muted Avatars (Issue 1 Resolved) */
+    .neighbour-avatar {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+      transition: var(--transition-base);
+    }
+    .neighbour-avatar.style-1 {
+      background: linear-gradient(135deg, #90A4AE 0%, #78909C 100%);
+    }
+    .neighbour-avatar.style-2 {
+      background: linear-gradient(135deg, #B39DDB 0%, #9575CD 100%);
+    }
+
+    .neighbour-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text-dark);
+    }
+    .neighbour-dist {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* Dynamic Status Badge (Issue 2 Resolved) */
+    .status-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 5px 12px;
+      border-radius: 30px;
+      border: 1.5px solid;
+      background: rgba(255, 255, 255, 0.9);
+      transition: all 0.3s ease;
+    }
+
+    /* Dynamic level classes mapped to state changes */
+    body.level-safe .status-badge {
+      border-color: #4CAF50;
+      color: #2E7D32;
+      background: rgba(76, 175, 80, 0.15);
+    }
+    body.level-caution .status-badge {
+      border-color: #FF9800;
+      color: #E65100;
+      background: rgba(255, 152, 0, 0.15);
+    }
+    body.level-warning .status-badge {
+      border-color: #FF5722;
+      color: #D84315;
+      background: rgba(255, 87, 34, 0.15);
+    }
+    body.level-danger .status-badge {
+      border-color: #F44336;
+      color: #C62828;
+      background: rgba(244, 67, 54, 0.15);
+    }
+    body.level-extreme .status-badge {
+      border-color: #B71C1C;
+      color: #7f0000;
+      background: rgba(183, 28, 28, 0.15);
+    }
+
+    /* Community Stats dynamic color styles */
+    .community-stat-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0;
+      font-size: 14px;
+    }
+    .stat-label {
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+    .stat-value {
+      font-weight: 700;
+      color: var(--text-dark);
+    }
+    
+    .support-status-text {
+      font-weight: 700;
+      transition: color 0.3s ease;
+    }
+    body.level-safe .support-status-text { color: #4CAF50; }
+    body.level-caution .support-status-text { color: #FF9800; }
+    body.level-warning .support-status-text { color: #FF5722; }
+    body.level-danger .support-status-text { color: #F44336; }
+    body.level-extreme .support-status-text { color: #B71C1C; }
+
+    .cool-room-status {
+      font-weight: 700;
+      transition: color 0.3s ease;
+    }
+    body.level-safe .cool-room-status { color: #4CAF50; }
+    body.level-caution .cool-room-status { color: #FF9800; }
+    body.level-warning .cool-room-status { color: #FF5722; }
+    body.level-danger .cool-room-status { color: #F44336; }
+    body.level-extreme .cool-room-status { color: #B71C1C; }
+
+    /* Check-In Block */
+    .checkin-block {
+      background: rgba(0, 0, 0, 0.02);
+      border-radius: 18px;
+      border: 1px solid rgba(0, 0, 0, 0.04);
+      padding: 16px;
+    }
+    .checkin-header {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--text-dark);
+      margin-bottom: 12px;
+    }
+    .checkin-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      font-size: 13px;
+    }
+    .checkin-name {
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--text-dark);
+    }
+    
+    /* Dynamic Check-in dots */
+    .checkin-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      transition: background 0.3s ease;
+    }
+    body.level-safe .checkin-dot.ok { background: #4CAF50; box-shadow: 0 0 0 3px rgba(76, 175, 80, 0.2); }
+    body.level-caution .checkin-dot.ok { background: #66BB6A; box-shadow: 0 0 0 3px rgba(102, 187, 106, 0.2); }
+    body.level-warning .checkin-dot.ok { background: #9CCC65; box-shadow: 0 0 0 3px rgba(156, 204, 101, 0.2); }
+    body.level-danger .checkin-dot.ok { background: #AED581; box-shadow: 0 0 0 3px rgba(174, 213, 129, 0.2); }
+    body.level-extreme .checkin-dot.ok { background: #C5E1A5; box-shadow: 0 0 0 3px rgba(197, 225, 165, 0.2); }
+
+    body.level-safe .checkin-dot.noreply { background: #FFC107; box-shadow: 0 0 0 3px rgba(255, 193, 7, 0.2); }
+    body.level-caution .checkin-dot.noreply { background: #FF9800; box-shadow: 0 0 0 3px rgba(255, 152, 0, 0.2); }
+    body.level-warning .checkin-dot.noreply { background: #FF6F00; box-shadow: 0 0 0 3px rgba(255, 111, 0, 0.2); }
+    body.level-danger .checkin-dot.noreply { background: #E65100; box-shadow: 0 0 0 3px rgba(230, 81, 0, 0.2); }
+    body.level-extreme .checkin-dot.noreply { background: #B71C1C; box-shadow: 0 0 0 3px rgba(183, 28, 28, 0.2); }
+
+    .checkin-time {
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    /* ── Buttons Custom & Tactile ── */
+    .btn {
+      width: 100%;
+      min-height: 48px;
+      border-radius: 16px;
+      border: none;
+      font-family: var(--font-family);
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: var(--transition-base);
+    }
+    .btn:active {
+      transform: scale(0.96);
+    }
+    .btn-secondary {
+      background: rgba(15, 23, 42, 0.06);
+      color: var(--text-dark);
+      border: 1px solid rgba(0, 0, 0, 0.05);
+    }
+    .btn-secondary:hover {
+      background: rgba(15, 23, 42, 0.1);
+    }
+    .btn-outline {
+      background: transparent;
+      border: 1.5px solid rgba(15, 23, 42, 0.15);
+      color: var(--text-dark);
+    }
+    .btn-outline:hover {
+      background: rgba(15, 23, 42, 0.04);
+      border-color: rgba(15, 23, 42, 0.3);
+    }
+    .btn-help {
+      background: #ef4444;
+      color: white;
+      box-shadow: 0 4px 16px rgba(239, 68, 68, 0.3);
+    }
+    .btn-help:hover {
+      background: #dc2626;
+      box-shadow: 0 6px 20px rgba(239, 68, 68, 0.4);
+    }
+
+    /* Refined Rest Button for maximum contrast on dark backgrounds */
+    .rest-button {
+      background: rgba(255, 255, 255, 0.95);  /* Solid white, not transparent */
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      
+      border: 2px solid rgba(255, 255, 255, 0.4);  /* Visible border */
+      border-radius: 12px;
+      padding: 16px 24px;
+      width: 100%;
+      
+      font-family: var(--font-family);
+      font-size: 15px;
+      font-weight: 600;
+      color: #1a1a1a;  /* Dark text for high contrast */
+      
+      box-shadow: 
+        0 4px 16px rgba(0, 0, 0, 0.15),  /* Stronger shadow */
+        0 2px 4px rgba(0, 0, 0, 0.08);
+      
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s ease;
+    }
+    .rest-button:hover {
+      background: rgba(255, 255, 255, 1);  /* Full white on hover */
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+    }
+    .rest-button:active {
+      transform: translateY(0);
+    }
+
+    /* Footnote */
+    .footnote {
+      font-size: 11px;
+      color: var(--text-muted);
+      text-align: center;
+      line-height: 1.4;
+      margin-top: -4px;
+    }
+
+    /* ── Engineering dashboard link ── */
+    .engineering-link {
+      text-align: center;
+      padding: 10px 0;
+    }
+    .engineering-link a {
+      color: var(--text-white-muted);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      transition: var(--transition-base);
+      display: inline-block;
+      padding: 4px 8px;
+    }
+    .engineering-link a:hover {
+      color: var(--text-white);
+      transform: translateY(-1px);
+    }
+
+    /* ── Global Toast alert ── */
+    .toast-alert {
+      position: fixed;
+      bottom: 100px;
+      left: 50%;
+      transform: translateX(-50%) translateY(100px);
+      background: rgba(15, 23, 42, 0.95);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: white;
+      padding: 14px 24px;
+      border-radius: 30px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: var(--shadow-lg);
+      z-index: 1000;
+      opacity: 0;
+      transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    .toast-alert.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ── Bottom Premium Navigation ── */
+    .app-bottom-nav {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 32px);
+      max-width: 408px;
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(20px) saturate(190%);
+      -webkit-backdrop-filter: blur(20px) saturate(190%);
+      border: 1px solid rgba(255, 255, 255, 0.4);
+      border-radius: 28px;
+      box-shadow: var(--shadow-lg);
+      display: flex;
+      justify-content: space-around;
+      padding: 8px;
+      z-index: 999;
+    }
+    .nav-tab {
+      flex: 1;
+      text-decoration: none;
+      color: var(--text-muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 10px 0;
+      border-radius: 20px;
+      transition: var(--transition-base);
+    }
+    .nav-icon {
+      font-size: 20px;
+      transition: var(--transition-base);
+    }
+    .nav-tab div:last-child {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .nav-tab:active {
+      transform: scale(0.9);
+    }
+    .nav-tab.active-tab {
+      color: #0f172a;
+      background: rgba(0, 0, 0, 0.04);
+    }
+    .nav-tab.active-tab .nav-icon {
+      transform: scale(1.15);
+    }
+  </style>
+</head>
+<body class="level-safe">
+
+  <div class="app-container">
+
+    <!-- Prototype State Selector Helper (Aesthetic and Functional for design review) -->
+    <div class="demo-bar">
+      <div class="demo-bar-title">Prototype Level Controller</div>
+      <div class="demo-buttons">
+        <button class="demo-btn active" onclick="setPhasLevel(1)">Lv.1 Safe</button>
+        <button class="demo-btn" onclick="setPhasLevel(2)">Lv.2 Caution</button>
+        <button class="demo-btn" onclick="setPhasLevel(3)">Lv.3 Warning</button>
+        <button class="demo-btn" onclick="setPhasLevel(4)">Lv.4 Danger</button>
+        <button class="demo-btn" onclick="setPhasLevel(5)">Lv.5 Extreme</button>
+      </div>
+    </div>
+
+    <!-- Error Banner -->
+    <div id="errorBanner" class="error-banner">⚠️ Device connection lost — Connect to <strong>PHAS-Device</strong> WiFi, then open <strong>http://192.168.4.1</strong></div>
+
+    <!-- ── Header ── -->
+    <div class="app-header">
+      <div class="header-left">
+        <h1>Hello, WANG Fang</h1>
+        <p>Here's your heat status today</p>
+      </div>
+      <div class="header-bell" onclick="triggerToast('Notifications up to date')">🔔</div>
+    </div>
+
+    <!-- ① Monitor Section: Main Status Card + Sensor Metrics -->
+    <section id="monitor">
+
+      <!-- Main Status Card (Dynamic colors mapped via classes and state variables) -->
+      <div id="statusCard" class="status-card" style="background: #16a34a;">
+        <span id="urgencyTag" class="status-urgency-tag">Current Heat Status</span>
+        <div id="levelTitle" class="status-title">You're safe to walk</div>
+        <div id="actionInstruction" class="status-action">
+          Route looks good. Continue your walk as planned.
+        </div>
+      </div>
+
+      <!-- Temperature & Humidity Metrics -->
+      <div class="metrics-row">
+        <div class="metric-card" onclick="triggerToast('Street Temperature Sensor')">
+          <div class="metric-label">Street Temp</div>
+          <div class="metric-value">
+            <span id="temp">27.4</span>
+            <span class="metric-unit">°C</span>
+          </div>
+          <div id="tempSub" class="metric-sub normal">
+            <span class="pulse-dot" style="background: #22c55e;"></span> Sensor reading
+          </div>
+        </div>
+        
+        <div class="metric-card" onclick="triggerToast('Humidity Sensor')">
+          <div class="metric-label">Humidity</div>
+          <div class="metric-value">
+            <span id="hum">64</span>
+            <span class="metric-unit">%</span>
+          </div>
+          <div id="humSub" class="metric-sub normal">
+            <span class="pulse-dot" style="background: #22c55e;"></span> Sensor reading
+          </div>
+        </div>
+      </div>
+
+      <!-- Body Movement Card -->
+      <div class="motion-card">
+        <div class="metric-label">Body Movement</div>
+        <div id="motionText" class="motion-value">
+          <span class="pulse-dot"></span> Awaiting telemetry...
+        </div>
+      </div>
+
+      <!-- Rest button optimized with high-contrast custom class styling -->
+      <button class="rest-button" onclick="triggerToast('Rest registered with community dispatch')">I am resting</button>
+    </section>
+
+    <!-- ② Route Guidance Section -->
+    <section id="route" class="section-card">
+      <div class="section-label">Route Guidance</div>
+      <div class="section-title">Your Street Right Now</div>
+
+      <!-- Route Action Block (updates with PHAS level) -->
+      <div id="routeActionBlock" class="route-action-block">
+        <div class="route-action-label">What to do →</div>
+        <div id="routeActionText" class="route-action-text">
+          Current route is shaded — 3°C cooler than main road.
+        </div>
+      </div>
+
+      <div class="route-info-row">
+        <span class="route-info-label">Current exposure</span>
+        <span id="exposureValue" class="route-info-value cool">Shaded path</span>
+      </div>
+      <div class="route-info-row">
+        <span class="route-info-label">Nearest cool space</span>
+        <span class="route-info-value cool" style="background: rgba(13, 148, 136, 0.08); color: #0d9488;">Community Hall B · 80m</span>
+      </div>
+      <div class="route-info-row">
+        <span class="route-info-label">Temp difference</span>
+        <span class="route-info-value">3°C cooler on shaded path</span>
+      </div>
+
+      <button class="btn btn-outline" onclick="triggerToast('Opening detailed safe navigation map...')">View on Map</button>
+      <p class="footnote">Route guidance is simulated for prototype demonstration.</p>
+    </section>
+
+    <!-- ③ Community Support Section -->
+    <section id="community" class="section-card">
+      <div class="section-label">Community Support</div>
+      <div class="section-title" id="communityTitle">Yantian Community</div>
+
+      <!-- Neighbour Response Block (updates with PHAS level) -->
+      <div id="neighbourBlock" class="neighbour-block">
+        <div id="neighbourHeader" class="neighbour-header">Nearby Volunteers</div>
+        <div class="neighbour-row">
+          <div class="neighbour-info">
+            <div class="neighbour-avatar style-1">ZQ</div>
+            <div>
+              <div class="neighbour-name">ZHANG Qiang</div>
+              <div class="neighbour-dist">300m away · Farmer's Market</div>
+            </div>
+          </div>
+          <div id="zqBadge" class="status-badge">Available</div>
+        </div>
+        
+        <div class="neighbour-row">
+          <div class="neighbour-info">
+            <div class="neighbour-avatar style-2">LM</div>
+            <div>
+              <div class="neighbour-name">LI Mei (Daughter)</div>
+              <div class="neighbour-dist">Family contact</div>
+            </div>
+          </div>
+          <div id="lmBadge" class="status-badge">On standby</div>
+        </div>
+      </div>
+
+      <!-- Community Stats -->
+      <div class="community-stat-row">
+        <span class="stat-label">Support status</span>
+        <span id="communityStatusText" class="stat-value support-status-text">All clear — no action needed.</span>
+      </div>
+      <div class="community-stat-row">
+        <span class="stat-label">Volunteers active</span>
+        <span class="stat-value">22 in area</span>
+      </div>
+      <div class="community-stat-row">
+        <span class="stat-label">Cool room open</span>
+        <span class="stat-value cool-room-status">Community Hall B · till 6PM</span>
+      </div>
+
+      <!-- Morning Check-In Block -->
+      <div class="checkin-block">
+        <div class="checkin-header">☀️ Morning Check-In · 3 Neighbours</div>
+        <div class="checkin-row">
+          <div class="checkin-name"><span class="checkin-dot ok"></span>CHEN Lao (76)</div>
+          <div class="checkin-time">7:42 AM</div>
+        </div>
+        <div class="checkin-row">
+          <div class="checkin-name"><span class="checkin-dot ok"></span>ZHANG Wei (68)</div>
+          <div class="checkin-time">8:05 AM</div>
+        </div>
+        <div class="checkin-row">
+          <div class="checkin-name"><span class="checkin-dot noreply"></span>LIU Auntie (81)</div>
+          <div class="checkin-time" style="color: #eab308;">No reply</div>
+        </div>
+      </div>
+
+      <button id="helpBtn" class="btn btn-help" onclick="triggerToast('Emergency assistance notified!')">
+        🆘 Request Help Now
+      </button>
+      <p class="footnote">Community response is simulated in this prototype.</p>
+    </section>
+
+    <!-- Engineering Dashboard Link -->
+    <div class="engineering-link">
+      <a href="dashboard.html" onclick="triggerToast('Navigating to dashboard...'); return false;">View engineering dashboard →</a>
+    </div>
+
+  </div><!-- /.app-container -->
+
+  <!-- Toast Notification -->
+  <div id="globalToast" class="toast-alert"></div>
+
+  <!-- Bottom Navigation -->
+  <nav class="app-bottom-nav">
+    <a href="#monitor" class="nav-tab active-tab" onclick="setActiveTab(this)">
+      <div class="nav-icon">🌡️</div>
+      <div>Monitor</div>
+    </a>
+    <a href="#route" class="nav-tab" onclick="setActiveTab(this)">
+      <div class="nav-icon">🗺️</div>
+      <div>Alerts</div>
+    </a>
+    <a href="#community" class="nav-tab" onclick="setActiveTab(this)">
+      <div class="nav-icon">🤝</div>
+      <div>Community</div>
+    </a>
+    <a href="#profile" class="nav-tab" onclick="setActiveTab(this)">
+      <div class="nav-icon">👤</div>
+      <div>Profile</div>
+    </a>
+  </nav>
+
+  <!-- ── Interactive App Logic Script ── -->
+  <script>
+    // System States
+    let currentPhasLevel = 1;
+    let errorTimer = null;
+
+    // Toast Controller
+    function triggerToast(message) {
+      const toast = document.getElementById('globalToast');
+      toast.innerText = message;
+      toast.classList.add('show');
+      
+      // Animate active state feedback visually
+      setTimeout(() => {
+        toast.classList.remove('show');
+      }, 2500);
+    }
+
+    // Active Tab Navigation highlight
+    function setActiveTab(el) {
+      const tabs = document.querySelectorAll('.nav-tab');
+      tabs.forEach(tab => tab.classList.remove('active-tab'));
+      el.classList.add('active-tab');
+      
+      // Custom feedback
+      const tabName = el.querySelector('div:last-child').innerText;
+      triggerToast(`Switched to ${tabName}`);
+    }
+
+    // Interactive Level Handler for State Demos (Supports 5 levels)
+    function setPhasLevel(level) {
+      currentPhasLevel = level;
+      
+      // Update Demo Button classes
+      const demoBtns = document.querySelectorAll('.demo-btn');
+      demoBtns.forEach((btn, i) => {
+        if (i + 1 === level) {
+          btn.classList.add('active');
+        } else {
+          btn.classList.remove('active');
+        }
+      });
+
+      // Clear previous level classes on body
+      document.body.className = '';
+
+      const statusCard = document.getElementById('statusCard');
+      const levelTitle = document.getElementById('levelTitle');
+      const actionInstruction = document.getElementById('actionInstruction');
+      const routeActionText = document.getElementById('routeActionText');
+      const exposureValue = document.getElementById('exposureValue');
+      const communityStatusText = document.getElementById('communityStatusText');
+      const zqBadge = document.getElementById('zqBadge');
+      const lmBadge = document.getElementById('lmBadge');
+
+      if (level === 1) {
+        document.body.classList.add('level-safe');
+        document.body.style.background = 'var(--bg-gradient-safe)';
+        statusCard.style.backgroundColor = '#16a34a';
+        levelTitle.innerText = "You're safe to walk";
+        actionInstruction.innerText = "Route looks good. Continue your walk as planned.";
+        
+        routeActionText.innerText = "Current route is shaded — 3°C cooler than main road.";
+        exposureValue.innerText = "Shaded path";
+        exposureValue.className = "route-info-value cool";
+        
+        communityStatusText.innerText = "All clear — no action needed.";
+        zqBadge.innerText = "Available";
+        lmBadge.innerText = "On standby";
+        
+        // Sim live sensor values
+        animateValueChange('temp', 27.4);
+        animateValueChange('hum', 64);
+        document.getElementById('tempSub').className = "metric-sub normal";
+        document.getElementById('humSub').className = "metric-sub normal";
+        
+      } else if (level === 2) {
+        document.body.classList.add('level-caution');
+        document.body.style.background = 'var(--bg-gradient-caution)';
+        statusCard.style.backgroundColor = '#eab308';
+        levelTitle.innerText = "Caution: Warm Conditions";
+        actionInstruction.innerText = "Stay in shaded areas and carry water.";
+        
+        routeActionText.innerText = "Shaded corridor recommended. Avoid open concrete paths.";
+        exposureValue.innerText = "Partially Shaded";
+        exposureValue.className = "route-info-value";
+        exposureValue.style.color = '#eab308';
+        
+        communityStatusText.innerText = "Advisory active — stay alert.";
+        zqBadge.innerText = "On alert";
+        lmBadge.innerText = "On standby";
+
+        // Sim live warning sensor values
+        animateValueChange('temp', 30.2);
+        animateValueChange('hum', 68);
+        document.getElementById('tempSub').className = "metric-sub normal";
+        document.getElementById('humSub').className = "metric-sub normal";
+
+      } else if (level === 3) {
+        document.body.classList.add('level-warning');
+        document.body.style.background = 'var(--bg-gradient-warning)';
+        statusCard.style.backgroundColor = '#f97316';
+        levelTitle.innerText = "Warning: High Heat Risk";
+        actionInstruction.innerText = "Reduce speed. Rest in shade frequently.";
+        
+        routeActionText.innerText = "Main road is hot! Divert to Shaded Corridor B.";
+        exposureValue.innerText = "Moderate Exposure";
+        exposureValue.className = "route-info-value";
+        exposureValue.style.color = '#f97316';
+        
+        communityStatusText.innerText = "Warning active — volunteers standby.";
+        zqBadge.innerText = "Dispatched";
+        lmBadge.innerText = "Notified";
+
+        // Sim live warning sensor values
+        animateValueChange('temp', 33.5);
+        animateValueChange('hum', 72);
+        document.getElementById('tempSub').className = "metric-sub alert";
+        document.getElementById('humSub').className = "metric-sub alert";
+
+      } else if (level === 4) {
+        document.body.classList.add('level-danger');
+        document.body.style.background = 'var(--bg-gradient-danger)';
+        statusCard.style.backgroundColor = '#ef4444';
+        levelTitle.innerText = "Danger: Extreme Temperatures";
+        actionInstruction.innerText = "Seek immediate air conditioning. Limit outdoor exposure.";
+        
+        routeActionText.innerText = "DANGER: Do not use open streets. Shaded paths only.";
+        exposureValue.innerText = "Extreme Exposure";
+        exposureValue.className = "route-info-value";
+        exposureValue.style.color = '#ef4444';
+        
+        communityStatusText.innerText = "Danger active — volunteers deploying.";
+        zqBadge.innerText = "Heading to you";
+        lmBadge.innerText = "Contacting you";
+
+        // Sim live critical sensor values
+        animateValueChange('temp', 36.8);
+        animateValueChange('hum', 79);
+        document.getElementById('tempSub').className = "metric-sub alert";
+        document.getElementById('humSub').className = "metric-sub alert";
+
+      } else if (level === 5) {
+        document.body.classList.add('level-extreme');
+        document.body.style.background = 'var(--bg-gradient-extreme)';
+        statusCard.style.backgroundColor = '#7f1d1d';
+        levelTitle.innerText = "Critical: Heat Emergency";
+        actionInstruction.innerText = "STOP immediately. Get to nearest cooling space and seek aid.";
+        
+        routeActionText.innerText = "EMERGENCY: Complete exposure. Move to Community Hall B immediately.";
+        exposureValue.innerText = "CRITICAL DANGER";
+        exposureValue.className = "route-info-value";
+        exposureValue.style.color = '#7f1d1d';
+        
+        communityStatusText.innerText = "Emergency active — active dispatching.";
+        zqBadge.innerText = "Arriving now";
+        lmBadge.innerText = "On route";
+
+        // Sim live critical sensor values
+        animateValueChange('temp', 40.2);
+        animateValueChange('hum', 86);
+        document.getElementById('tempSub').className = "metric-sub alert";
+        document.getElementById('humSub').className = "metric-sub alert";
+      }
+
+      triggerToast(`Simulated level ${level} update`);
+    }
+
+    // Elegant text/number animator for premium transition feel
+    function animateValueChange(id, targetVal) {
+      const element = document.getElementById(id);
+      let currentVal = parseFloat(element.innerText) || 0;
+      const steps = 10;
+      const increment = (targetVal - currentVal) / steps;
+      let counter = 0;
+
+      const interval = setInterval(() => {
+        currentVal += increment;
+        element.innerText = currentVal.toFixed(1).replace('.0', '');
+        counter++;
+        if (counter >= steps) {
+          clearInterval(interval);
+          element.innerText = targetVal;
+        }
+      }, 30);
+    }
+
+    // Telemetry and Connection loop simulations
+    function simulateTelemetry() {
+      // Setup dynamic telemetry labels for movement
+      const movements = [
+        "🚶 Walking at normal pace",
+        "🛑 Stopped to rest",
+        "🚶 Walking slow",
+        "🥤 Resting (Drinking water)"
+      ];
+      
+      setInterval(() => {
+        const motionText = document.getElementById('motionText');
+        const randomIndex = Math.floor(Math.random() * movements.length);
+        
+        // Soft pulse update
+        motionText.style.opacity = 0.5;
+        setTimeout(() => {
+          motionText.innerHTML = `<span class="pulse-dot"></span> ${movements[randomIndex]}`;
+          motionText.style.opacity = 1;
+        }, 300);
+      }, 5000);
+    }
+
+    // Mock initial loader
+    window.onload = function() {
+      simulateTelemetry();
+      // Initialize telemetry states
+      setPhasLevel(1);
+    }
+  </script>
+</body>
+</html>
